@@ -296,6 +296,10 @@ app.use(publicRoutes);
 const authRoutes = require('./app/routes/auth');
 app.use(authRoutes);
 
+// Widget chat pubblico (sostituto WhatsApp, nessuna auth richiesta — va prima delle rotte protette)
+const widgetRoutes = require('./app/routes/widget');
+app.use(widgetRoutes);
+
 // Dashboard routes (protected)
 const dashboardRoutes = require('./app/routes/dashboard');
 app.use(dashboardRoutes);

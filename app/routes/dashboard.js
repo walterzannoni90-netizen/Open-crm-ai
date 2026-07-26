@@ -21,7 +21,11 @@ router.use(authenticate);
 router.get('/dashboard', (req, res) => {
   const db = getDatabase();
   const userId = req.user.id;
-  
+
+  // Onboarding obbligatorio: senza assistente configurato si parte dal wizard
+  const hasAgent = db.prepare('SELECT id FROM agents WHERE user_id = ?').get(userId);
+  if (!hasAgent && req.user.role !== 'admin') return res.redirect('/onboarding');
+
   // Gather stats
   const stats = {
     leads: db.prepare('SELECT COUNT(*) as count FROM leads WHERE user_id = ?').get(userId),
@@ -64,6 +68,57 @@ router.get('/dashboard', (req, res) => {
     plan,
     page: 'dashboard'
   });
+});
+
+// ============ ONBOARDING WIZARD (3 passi, zero tecnichese) ============
+router.get('/onboarding', (req, res) => {
+  const db = getDatabase();
+  const user = db.prepare('SELECT id, email, company_name, sector FROM users WHERE id = ?').get(req.user.id);
+  const agent = db.prepare('SELECT * FROM agents WHERE user_id = ?').get(req.user.id);
+  res.render('dashboard/onboarding', {
+    title: 'Attiva il tuo assistente - WES AI Automation',
+    user, agent, page: 'onboarding', error: null
+  });
+});
+
+router.post('/onboarding', (req, res) => {
+  const db = getDatabase();
+  const userId = req.user.id;
+  const company = clean(req.body.company_name, 120);
+  const sector = clean(req.body.sector, 120);
+  const services = clean(req.body.services, 800);
+  const tone = ['professionale', 'amichevole', 'formale'].includes(req.body.tone) ? req.body.tone : 'professionale';
+  const agentName = clean(req.body.agent_name, 80) || 'Assistente virtuale';
+
+  if (!company) {
+    const user = db.prepare('SELECT id, email, company_name, sector FROM users WHERE id = ?').get(userId);
+    return res.status(422).render('dashboard/onboarding', {
+      title: 'Attiva il tuo assistente - WES AI Automation',
+      user, agent: null, page: 'onboarding',
+      error: 'Inserisci il nome della tua azienda per continuare.'
+    });
+  }
+
+  const userRow = db.prepare('SELECT settings FROM users WHERE id = ?').get(userId);
+  let settings = {};
+  try { settings = JSON.parse(userRow?.settings || '{}'); } catch {}
+  settings.services = services;
+  db.prepare('UPDATE users SET company_name = ?, sector = ?, settings = ? WHERE id = ?')
+    .run(company, sector, JSON.stringify(settings), userId);
+
+  const welcome = `Ciao! Sono l'assistente virtuale di ${company}. Come posso aiutarti oggi?`;
+  const existing = db.prepare('SELECT id FROM agents WHERE user_id = ?').get(userId);
+  if (existing) {
+    db.prepare('UPDATE agents SET name = ?, tone = ?, welcome_message = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
+      .run(agentName, tone, welcome, existing.id);
+  } else {
+    db.prepare(`INSERT INTO agents (id, user_id, name, tone, welcome_message, qualification_questions, transfer_conditions)
+      VALUES (?, ?, ?, ?, ?, ?, ?)`)
+      .run(uuidv4(), userId, agentName, tone, welcome,
+        JSON.stringify([{ question: 'Come posso ricontattarti? (email o telefono)', required: false }]),
+        JSON.stringify({ min_score: 7, has_email: true, has_phone: true }));
+  }
+  res.redirect('/dashboard');
 });
 
 // Leads page
@@ -247,6 +302,9 @@ router.get('/dashboard/integrazioni', (req, res) => {
   res.render('dashboard/integrations', {
     title: 'Integrazioni - WES AI Automation',
     integrations,
+    widgetAgent: db.prepare('SELECT id FROM agents WHERE user_id = ?').get(userId) || null,
+    appUrl: process.env.APP_URL || '',
+    isAdmin: req.user.role === 'admin',
     agentConnectors: {
       openrouter: Boolean(process.env.OPENROUTER_API_KEY) || secretVault.hasSecret(userId, 'openrouter'),
       tavily: Boolean(process.env.TAVILY_API_KEY) || secretVault.hasSecret(userId, 'tavily')

@@ -3,6 +3,7 @@
  * Handles communication with OpenRouter API for AI agent responses
  */
 const axios = require('axios');
+const modelProvider = require('./modelProvider');
 
 const OPENROUTER_API = 'https://openrouter.ai/api/v1/chat/completions';
 
@@ -14,14 +15,21 @@ function getConfig(userSettings = {}) {
 }
 
 async function generateResponse(messages, agent, userSettings = {}) {
+  const systemPrompt = buildSystemPrompt(agent);
+  const fullMessages = [{ role: 'system', content: systemPrompt }, ...messages];
+
+  // Nuovo flusso: Gemma 4 (Ollama) di default, nessuna API key richiesta.
+  if (!userSettings.forceOpenRouter) {
+    const result = await modelProvider.complete(fullMessages, { temperature: 0.7, maxTokens: 500, timeout: 90_000 });
+    if (result.success) return result;
+  }
+
   const config = getConfig(userSettings);
-  
+
   if (!config.apiKey) {
     return { success: false, code: 'AI_NOT_CONFIGURED', error: 'API Key OpenRouter non configurata' };
   }
-  
-  const systemPrompt = buildSystemPrompt(agent);
-  
+
   const payload = {
     model: config.model,
     messages: [
@@ -60,6 +68,11 @@ async function generateResponse(messages, agent, userSettings = {}) {
 }
 
 async function complete(messages, options = {}) {
+  // Nuovo flusso: Gemma 4 (Ollama) di default, OpenRouter solo come fallback.
+  // Nessuna API key richiesta all'utente; la configurazione è solo lato server.
+  if (!options.forceOpenRouter) {
+    return modelProvider.complete(messages, options);
+  }
   const config = getConfig(options.userSettings || {});
   if (options.apiKey) config.apiKey = options.apiKey;
   if (!config.apiKey) {

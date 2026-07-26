@@ -9,6 +9,19 @@
         </div>
 
         <div class="grid lg:grid-cols-2 gap-5">
+            <article class="rounded-2xl bg-gradient-to-br from-violet-600/20 to-fuchsia-600/10 border border-violet-500/30 p-5 lg:col-span-2">
+                <div class="flex items-center justify-between mb-3"><div class="flex items-center gap-3"><div class="w-11 h-11 rounded-xl bg-violet-500/20 text-violet-300 grid place-items-center"><i class="fas fa-comment-dots"></i></div><div><h3 class="font-semibold">Chat per il tuo sito <span class="ml-2 text-[9px] px-2 py-0.5 rounded-full bg-violet-500 text-white font-bold uppercase tracking-wider">Consigliato</span></h3><p class="text-xs text-slate-400">I visitatori del tuo sito parlano con l'assistente AI e diventano lead. Nessuna configurazione tecnica, niente WhatsApp Business.</p></div></div><span class="text-[10px] px-2.5 py-1 rounded-full <%= widgetAgent ? 'bg-emerald-500/15 text-emerald-300' : 'bg-amber-500/15 text-amber-300' %>"><%= widgetAgent ? 'PRONTA' : 'ATTIVA PRIMA L’ASSISTENTE' %></span></div>
+                <% if (widgetAgent) { %>
+                <p class="text-xs text-slate-400 mb-2">Copia questa riga nel tuo sito, prima di <code>&lt;/body&gt;</code>:</p>
+                <div class="flex items-center gap-2">
+                    <code id="widgetSnippet" class="flex-1 block bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 text-xs text-emerald-300 overflow-x-auto whitespace-nowrap">&lt;script src="<%= appUrl %>/widget/wes-widget.js" data-agent="<%= widgetAgent.id %>" defer&gt;&lt;/script&gt;</code>
+                    <button type="button" id="copySnippet" class="shrink-0 rounded-xl bg-white text-slate-950 px-4 py-3 text-xs font-bold">Copia</button>
+                </div>
+                <% } else { %>
+                <a href="/onboarding" class="inline-block rounded-xl bg-white text-slate-950 px-5 py-3 text-sm font-bold">Attiva l'assistente in 2 minuti →</a>
+                <% } %>
+            </article>
+
             <article class="rounded-2xl bg-slate-900 border border-slate-800 p-5">
                 <div class="flex items-center justify-between mb-5"><div class="flex items-center gap-3"><div class="w-11 h-11 rounded-xl bg-violet-500/15 text-violet-300 grid place-items-center"><i class="fas fa-brain"></i></div><div><h3 class="font-semibold">OpenRouter</h3><p class="text-xs text-slate-500">Piano, sintesi e deliverable</p></div></div><span class="text-[10px] px-2.5 py-1 rounded-full <%= agentConnectors.openrouter ? 'bg-emerald-500/15 text-emerald-300' : 'bg-slate-800 text-slate-500' %>"><%= agentConnectors.openrouter ? 'ATTIVO' : 'DA COLLEGARE' %></span></div>
                 <form class="agent-connector-form space-y-3" data-service="openrouter"><input name="api_key" required type="password" autocomplete="new-password" maxlength="240" placeholder="sk-or-v1-…" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 text-sm outline-none focus:border-violet-500"><button class="w-full rounded-xl bg-white text-slate-950 py-3 text-sm font-bold">Salva chiave cifrata</button></form>
@@ -21,10 +34,12 @@
                 <% if (agentConnectors.tavily) { %><button type="button" class="remove-agent-connector mt-3 text-xs text-slate-500 hover:text-red-300" data-service="tavily"><i class="fas fa-link-slash mr-1"></i>Rimuovi chiave personale</button><% } %>
             </article>
 
+            <% if (isAdmin) { %>
             <article class="rounded-2xl bg-slate-900 border border-slate-800 p-5">
                 <div class="flex items-center justify-between mb-5"><div class="flex items-center gap-3"><div class="w-11 h-11 rounded-xl bg-green-500/15 text-green-300 grid place-items-center"><i class="fab fa-whatsapp"></i></div><div><h3 class="font-semibold">WhatsApp Cloud API</h3><p class="text-xs text-slate-500">Messaggi e conversazioni reali</p></div></div><span class="text-[10px] px-2.5 py-1 rounded-full <%= channelConnectors.whatsapp ? 'bg-emerald-500/15 text-emerald-300' : 'bg-slate-800 text-slate-500' %>"><%= channelConnectors.whatsapp ? 'VERIFICATO' : 'NON CONNESSO' %></span></div>
                 <% if (!channelConnectors.whatsapp) { %><form id="whatsappConnector" class="space-y-3"><input name="token" required type="password" autocomplete="new-password" maxlength="500" placeholder="Access token Meta" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 text-sm outline-none focus:border-green-500"><input name="phone_id" required inputmode="numeric" maxlength="30" placeholder="Phone Number ID" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 text-sm outline-none focus:border-green-500"><button class="w-full rounded-xl bg-green-400 text-green-950 py-3 text-sm font-bold">Verifica con Meta e collega</button></form><% } else { %><div class="rounded-xl bg-emerald-500/10 border border-emerald-500/20 p-4 text-sm text-emerald-200">Token convalidato. Configura sul pannello Meta il webhook <code class="text-xs">/api/whatsapp/webhook</code>.</div><button type="button" class="disconnect-channel mt-3 text-xs text-slate-500 hover:text-red-300" data-service="whatsapp"><i class="fas fa-link-slash mr-1"></i>Disconnetti</button><% } %>
             </article>
+            <% } %>
 
             <article class="rounded-2xl bg-slate-900 border border-slate-800 p-5">
                 <div class="flex items-center justify-between mb-5"><div class="flex items-center gap-3"><div class="w-11 h-11 rounded-xl bg-blue-500/15 text-blue-300 grid place-items-center"><i class="fas fa-envelope"></i></div><div><h3 class="font-semibold">Email SMTP</h3><p class="text-xs text-slate-500">Follow-up e report verificati</p></div></div><span class="text-[10px] px-2.5 py-1 rounded-full <%= channelConnectors.email ? 'bg-emerald-500/15 text-emerald-300' : 'bg-slate-800 text-slate-500' %>"><%= channelConnectors.email ? 'VERIFICATO' : 'NON CONNESSO' %></span></div>
@@ -41,6 +56,11 @@
 </section>
 
 <script>
+document.getElementById('copySnippet')?.addEventListener('click', async function () {
+    const text = document.getElementById('widgetSnippet').textContent;
+    try { await navigator.clipboard.writeText(text); this.textContent = 'Copiato ✓'; setTimeout(() => this.textContent = 'Copia', 2000); }
+    catch { showToast('Copia non riuscita, seleziona il codice manualmente', 'error'); }
+});
 document.querySelectorAll('.agent-connector-form').forEach(form => form.addEventListener('submit', async event => {
     event.preventDefault();
     const button = form.querySelector('button'); button.disabled = true;

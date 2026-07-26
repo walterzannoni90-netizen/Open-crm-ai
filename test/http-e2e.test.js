@@ -23,7 +23,8 @@ Object.assign(process.env, {
   AGENT_WORKSPACE_ROOT: workspaceRoot,
   PYTHON_BIN: process.env.PYTHON_BIN || 'python3',
   OPENROUTER_API_KEY: '',
-  TAVILY_API_KEY: ''
+  TAVILY_API_KEY: '',
+  OLLAMA_BASE_URL: 'http://127.0.0.1:9/v1'
 });
 
 async function register(email, company) {

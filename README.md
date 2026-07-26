@@ -253,7 +253,7 @@ Il codice non considera un servizio “attivo” soltanto perché esiste un adap
 
 ## Segnalazioni di sicurezza
 
-Usa una [GitHub private security advisory](https://github.com/walterzannoni90-netizen/piattaformaipersonale/security/advisories/new). Non pubblicare segreti o vulnerabilità sfruttabili in issue pubbliche.
+Usa una [GitHub private security advisory](https://github.com/walterzannoni90-netizen/open-crm-ai/security/advisories/new). Non pubblicare segreti o vulnerabilità sfruttabili in issue pubbliche.
 
 ## Licenza
 

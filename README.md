@@ -1,4 +1,45 @@
-# WES Autonomous Intelligence
+# Open CRM AI
+
+> **Open-source CRM with a built-in AI assistant that answers your website visitors, qualifies leads and fills your calendar — powered by local AI (Gemma 4 via Ollama), no API keys required for end users.**
+
+<p align="center">
+  <a href="https://github.com/walterzannoni90-netizen/open-crm-ai/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/walterzannoni90-netizen/open-crm-ai/actions/workflows/ci.yml/badge.svg"></a>
+  <img alt="Node 22+" src="https://img.shields.io/badge/Node.js-22%2B-339933?logo=node.js&logoColor=white">
+  <img alt="Python 3.12+" src="https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white">
+  <img alt="License MIT" src="https://img.shields.io/badge/License-MIT-blue.svg">
+  <img alt="Tests 177 passing" src="https://img.shields.io/badge/tests-177%20passing-brightgreen">
+</p>
+
+## Why Open CRM AI
+
+Small businesses lose customers because they reply too late. Open CRM AI gives every business an AI employee that answers in seconds, 24/7 — and every conversation becomes a lead in a real CRM with quotes, appointments and follow-ups.
+
+- 💬 **One-line website chat widget** — paste one `<script>` tag on any site; visitors chat with the AI and become CRM leads automatically. No WhatsApp Business, no Meta configuration, no API keys.
+- 🧠 **Runs on local AI by default** — Gemma 4 via [Ollama](https://ollama.com) (`ollama pull gemma4`). Zero token costs, full privacy. Automatic fallback to OpenRouter cloud models if configured.
+- 📋 **Full CRM included** — leads with scoring, conversations, quotes (preventivi), appointments, follow-ups, automations and stats.
+- 👥 **Multi-tenant SaaS-ready** — auth, roles, Stripe subscriptions, admin panel, encrypted secret vault, rate limiting, signed webhooks.
+- 🤖 **Autonomous task engine** — optional OpenManus-powered workspace for complex multi-step AI tasks (70-agent runtime, checkpoints, recovery).
+- ✅ **177 automated tests**, Docker and Render deploy files included.
+
+## Quick start
+
+```bash
+git clone https://github.com/walterzannoni90-netizen/open-crm-ai.git
+cd open-crm-ai
+npm install
+ollama pull gemma4          # the AI engine — free, local, private
+cp .env.example .env        # set JWT_SECRET and APP_ENCRYPTION_KEY
+npm run setup-db && npm run create-admin
+npm start
+```
+
+Then open `http://localhost:3000`, complete the 3-step onboarding, and paste the chat widget snippet on any website. Italian UI out of the box.
+
+**Topics:** `ai` `crm` `ollama` `gemma` `chatbot` `lead-generation` `saas` `nodejs` `self-hosted` `italian`
+
+---
+
+# WES Autonomous Intelligence (documentazione tecnica italiana)
 
 <p align="center">
   <img src="docs/wes-project-overview.svg" alt="Architettura WES Autonomous Intelligence" width="100%" />
@@ -6,13 +47,6 @@
 
 <p align="center">
   <strong>Piattaforma operativa per agenti AI con orchestrazione Node.js, motore OpenManus, runtime multi-agente, memoria, browser protetto, sandbox e controlli fail-closed.</strong>
-</p>
-
-<p align="center">
-  <a href="https://github.com/walterzannoni90-netizen/piattaformaipersonale/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/walterzannoni90-netizen/piattaformaipersonale/actions/workflows/ci.yml/badge.svg"></a>
-  <img alt="Node 22+" src="https://img.shields.io/badge/Node.js-22%2B-339933?logo=node.js&logoColor=white">
-  <img alt="Python 3.12+" src="https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white">
-  <img alt="License MIT" src="https://img.shields.io/badge/License-MIT-blue.svg">
 </p>
 
 WES riceve un obiettivo, costruisce un piano eseguibile, seleziona strumenti autorizzati, salva checkpoint, recupera esecuzioni interrotte e verifica il risultato prima della consegna. La piattaforma Node.js gestisce utenti, workspace, policy, memoria, audit e approvazioni; il servizio Python OpenManus esegue i task autonomi più complessi tramite API interna autenticata.

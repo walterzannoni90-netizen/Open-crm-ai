@@ -51,7 +51,7 @@ function validateGraph(steps) {
   for (const step of steps) visit(step.id);
 }
 
-function createPlan({ goal, steps, taskId = null, metadata = {} }) {
+function createPlan({ goal, steps, taskId = null, metadata = {}, budget = null, successCriteria = null, subGoals = null }) {
   const normalizedGoal = clean(goal, 4000);
   if (!normalizedGoal) throw new Error('Obiettivo obbligatorio');
   if (!Array.isArray(steps) || steps.length === 0 || steps.length > 30) throw new Error('Il piano deve contenere da 1 a 30 step');
@@ -68,7 +68,22 @@ function createPlan({ goal, steps, taskId = null, metadata = {} }) {
     status: 'pending',
     steps: normalizedSteps,
     state,
-    metadata: { ...metadata },
+    budget: budget ? Object.freeze({ currency: budget.currency || 'EUR', maxCost: Number(budget.maxCost || 0), maxSteps: Math.max(1, Math.min(Number(budget.maxSteps) || 10, 30)) }) : null,
+    successCriteria: successCriteria ? Object.freeze({
+      minScore: Number(successCriteria.minScore || 0.7),
+      requiredKeys: Array.isArray(successCriteria.requiredKeys) ? successCriteria.requiredKeys : [],
+      mustContain: Array.isArray(successCriteria.mustContain) ? successCriteria.mustContain : [],
+      maxSteps: Math.max(1, Number(successCriteria.maxSteps || 30)),
+      maxCost: Number(successCriteria.maxCost || 0)
+    }) : null,
+    subGoals: Array.isArray(subGoals) ? subGoals.map((sub) => ({
+      id: clean(sub.id || stableId(`${id}:sub:${Math.random()}`), 64),
+      goal: clean(sub.goal, 1000),
+      steps: [],
+      dependsOn: Array.isArray(sub.dependsOn) ? sub.dependsOn.filter(Boolean) : [],
+      budget: sub.budget || null
+    })) : null,
+    metadata: { ...metadata, plannerVersion: '1.0.0', createdAt: new Date().toISOString() },
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString()
   };
@@ -98,6 +113,57 @@ function nextRunnable(plan) {
   refreshBlocked(plan);
   if (TERMINAL.has(plan.status)) return null;
   return plan.steps.find((step) => plan.state[step.id].status === 'pending' && dependenciesCompleted(plan, step)) || null;
+}
+
+function nextRunnableBatch(plan, maxParallel = 4) {
+  assertPlan(plan);
+  refreshBlocked(plan);
+  if (TERMINAL.has(plan.status)) return [];
+  const runnable = [];
+  for (const step of plan.steps) {
+    if (plan.state[step.id].status === 'pending' && dependenciesCompleted(plan, step)) {
+      runnable.push(step);
+      if (runnable.length >= maxParallel) break;
+    }
+  }
+  return runnable;
+}
+
+function evaluateStepResult(result, criteria = {}) {
+  const failures = [];
+  if (result === undefined || result === null) failures.push('empty_result');
+  const serialized = (() => { try { return JSON.stringify(result); } catch { return ''; } })();
+  if (criteria.minLength && serialized.length < criteria.minLength) failures.push('result_too_short');
+  if (criteria.requiredKeys && typeof result === 'object') {
+    for (const key of criteria.requiredKeys) if (!(key in result)) failures.push(`missing_key:${key}`);
+  }
+  if (criteria.mustContain) {
+    for (const value of criteria.mustContain) if (!serialized.toLowerCase().includes(String(value).toLowerCase())) failures.push(`missing_content:${value}`);
+  }
+  if (result && typeof result === 'object' && result.passed === false) failures.push('explicit_quality_failure');
+  return { passed: failures.length === 0, failures, stepId: null, qualityScore: failures.length === 0 ? 1 : Math.max(0, 1 - failures.length * 0.25) };
+}
+
+function verifyPlan(plan, verifier) {
+  if (typeof verifier !== 'function') return { passed: true, issues: [] };
+  const issues = [];
+  for (const step of plan.steps) {
+    const state = plan.state[step.id];
+    if (state.status === 'completed' && state.result !== null && typeof verifier === 'function') {
+      const check = verifier({ step, result: state.result });
+      if (!check.passed) issues.push({ stepId: step.id, title: step.title, issues: check.failures || check.issues || ['quality_check_failed'] });
+    }
+  }
+  return { passed: issues.length === 0, issues };
+}
+
+function autoCorrectStep(plan, stepId, error, attempt, maxAttempts = 3) {
+  const step = plan.steps.find((s) => s.id === stepId);
+  const current = plan.state[stepId];
+  if (!step || !current) throw new Error('Step non trovato per auto-correzione');
+  if (attempt >= maxAttempts) return { corrected: false, reason: 'max_attempts_reached' };
+  const correctionId = `${stepId}:correction:${attempt}`;
+  return { corrected: true, correctionId, originalError: error.message || String(error), attempt, hint: 'Riprova con parametro modificato e output limitato' };
 }
 
 function approvalHash(plan, step) {
@@ -177,25 +243,46 @@ function refreshPlanStatus(plan) {
 
 async function executePlan(plan, executor, options = {}) {
   if (typeof executor !== 'function') throw new Error('Executor obbligatorio');
+  const parallelLimit = Math.max(1, Math.min(Number(options.maxParallel) || 4, 10));
+  const verifier = typeof options.verify === 'function' ? options.verify : null;
   while (!TERMINAL.has(refreshPlanStatus(plan))) {
     if (options.signal?.aborted) {
       cancelPlan(plan);
       break;
     }
-    const step = nextRunnable(plan);
-    if (!step) {
+    const batch = nextRunnableBatch(plan, parallelLimit);
+    if (!batch.length) {
       refreshPlanStatus(plan);
       break;
     }
-    let approvedHash = null;
-    if (step.approvalRequired && typeof options.approve === 'function') approvedHash = await options.approve({ plan, step, approvalHash: approvalHash(plan, step) });
-    startStep(plan, step.id, approvedHash);
-    try {
-      const result = await executor({ plan, step, attempt: plan.state[step.id].attempts });
-      completeStep(plan, step.id, result);
-    } catch (error) {
-      const retrying = failStep(plan, step.id, error);
-      if (retrying && typeof options.onRetry === 'function') await options.onRetry({ plan, step, error, attempt: plan.state[step.id].attempts });
+    const results = await Promise.allSettled(batch.map(async (step) => {
+      let approvedHash = null;
+      if (step.approvalRequired && typeof options.approve === 'function') approvedHash = await options.approve({ plan, step, approvalHash: approvalHash(plan, step) });
+      startStep(plan, step.id, approvedHash);
+      try {
+        const result = await executor({ plan, step, attempt: plan.state[step.id].attempts });
+        completeStep(plan, step.id, result);
+        return { stepId: step.id, status: 'completed', result };
+      } catch (error) {
+        const retrying = failStep(plan, step.id, error);
+        if (retrying && typeof options.onRetry === 'function') await options.onRetry({ plan, step, error, attempt: plan.state[step.id].attempts });
+        return { stepId: step.id, status: plan.state[step.id].status, error };
+      }
+    }));
+    if (verifier) {
+      for (const result of results) {
+        if (result.status === 'fulfilled' && result.value.status === 'completed') {
+          const check = verifyPlan(plan, verifier);
+          if (!check.passed) {
+            for (const issue of check.issues) {
+              const auto = autoCorrectStep(plan, issue.stepId, issue, plan.state[issue.stepId].attempts);
+              if (auto.corrected) {
+                plan.state[issue.stepId].error = (plan.state[issue.stepId].error ? `${plan.state[issue.stepId].error}; ` : '') + `Auto-correzione: ${auto.hint}`;
+              }
+            }
+          }
+        }
+      }
     }
   }
   return plan;
@@ -204,11 +291,15 @@ async function executePlan(plan, executor, options = {}) {
 module.exports = {
   createPlan,
   nextRunnable,
+  nextRunnableBatch,
   startStep,
   completeStep,
   failStep,
   cancelPlan,
   refreshPlanStatus,
   approvalHash,
-  executePlan
+  executePlan,
+  evaluateStepResult,
+  verifyPlan,
+  autoCorrectStep
 };

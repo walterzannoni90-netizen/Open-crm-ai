@@ -10,7 +10,11 @@ const allowedMimeTypes = new Set([
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-  'image/png', 'image/jpeg', 'image/webp'
+  'image/png', 'image/jpeg', 'image/webp',
+  'application/zip', 'application/x-zip-compressed', 'application/x-zip',
+  'image/tiff', 'image/bmp',
+  'application/vnd.oasis.opendocument.spreadsheet',
+  'application/vnd.oasis.opendocument.text'
 ]);
 
 const extensionsByMime = new Map([
@@ -25,7 +29,11 @@ const extensionsByMime = new Map([
   ['application/vnd.openxmlformats-officedocument.presentationml.presentation', new Set(['.pptx'])],
   ['image/png', new Set(['.png'])],
   ['image/jpeg', new Set(['.jpg', '.jpeg'])],
-  ['image/webp', new Set(['.webp'])]
+  ['image/webp', new Set(['.webp'])],
+  ['image/tiff', new Set(['.tiff', '.tif'])],
+  ['image/bmp', new Set(['.bmp'])],
+  ['application/vnd.oasis.opendocument.spreadsheet', new Set(['.ods'])],
+  ['application/vnd.oasis.opendocument.text', new Set(['.odt'])]
 ]);
 
 function ensureInsideRoot(target) {
@@ -68,6 +76,7 @@ function validateUpload(file) {
   if (file.mimetype === 'image/png' && !starts(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) throw new Error('Firma PNG non valida');
   if (file.mimetype === 'image/jpeg' && !starts(0xff, 0xd8, 0xff)) throw new Error('Firma JPEG non valida');
   if (file.mimetype === 'image/webp' && !(bytes.subarray(0, 4).toString('ascii') === 'RIFF' && bytes.subarray(8, 12).toString('ascii') === 'WEBP')) throw new Error('Firma WebP non valida');
+  if (file.mimetype.startsWith('application/zip') && !starts(0x50, 0x4b, 0x03, 0x04)) throw new Error('Firma ZIP non valida');
   if ((file.mimetype.startsWith('text/') || file.mimetype === 'application/json') && bytes.subarray(0, 8192).includes(0)) throw new Error('Il file testuale contiene dati binari');
   return true;
 }
@@ -108,6 +117,82 @@ function readFile(storagePath) {
   return fs.readFileSync(ensureInsideRoot(storagePath));
 }
 
+function listZipEntries(storagePath) {
+  const target = ensureInsideRoot(storagePath);
+  const buffer = fs.readFileSync(target);
+  if (!buffer.subarray(0, 4).equals(Buffer.from([0x50, 0x4b, 0x03, 0x04]))) {
+    throw new Error('File ZIP non valido');
+  }
+  const entries = [];
+  let offset = 0;
+  while (offset < buffer.length - 4) {
+    const signature = buffer.readUInt32LE(offset);
+    if (signature === 0x04034b50) {
+      const nameLength = buffer.readUInt16LE(offset + 26);
+      const extraLength = buffer.readUInt16LE(offset + 28);
+      const name = buffer.toString('utf8', offset + 30, offset + 30 + nameLength);
+      const dataOffset = offset + 30 + nameLength + extraLength;
+      const compressedSize = buffer.readUInt32LE(offset + 18);
+      const uncompressedSize = buffer.readUInt32LE(offset + 22);
+      entries.push({ name, compressedSize, uncompressedSize, dataOffset });
+      offset = dataOffset + compressedSize;
+    } else if (signature === 0x02014b50) {
+      offset++;
+    } else {
+      offset++;
+    }
+    if (offset > buffer.length) break;
+  }
+  return entries;
+}
+
+function extractZipFile(storagePath, entryName) {
+  const target = ensureInsideRoot(storagePath);
+  const buffer = fs.readFileSync(target);
+  const entry = listZipEntries(target).find((e) => e.name === entryName);
+  if (!entry) throw new Error(`File ${entryName} non trovato nell'archivio ZIP`);
+  return buffer.subarray(entry.dataOffset, entry.dataOffset + entry.compressedSize);
+}
+
+function analyzeDocumentContent(storagePath, mimeType) {
+  const buffer = fs.readFileSync(ensureInsideRoot(storagePath));
+  const result = { text: '', pages: 0, metadata: {} };
+  if (mimeType === 'application/pdf') {
+    result.metadata.format = 'pdf';
+    const textMatch = buffer.toString('utf8').match(/stream\n([\s\S]*?)\nendstream/g);
+    if (textMatch) {
+      result.text = textMatch.map((m) => m.replace(/stream\n/, '').replace(/\nendstream/, '')).join('\n');
+      result.pages = (buffer.toString('utf8').match(/\/Type\s*\/Page[^s]/g) || []).length;
+    }
+  }
+  if (mimeType.startsWith('image/')) {
+    result.metadata.format = 'image';
+    result.metadata.width = null;
+    result.metadata.height = null;
+    if (mimeType === 'image/png' && buffer.length > 24) {
+      result.metadata.width = buffer.readUInt32BE(16);
+      result.metadata.height = buffer.readUInt32BE(20);
+    }
+    if (mimeType === 'image/jpeg') {
+      let pos = 0;
+      while (pos < buffer.length - 4) {
+        if (buffer[pos] === 0xff && buffer[pos + 1] === 0xd8) { pos = 2; break; }
+        pos++;
+      }
+      while (pos < buffer.length - 4) {
+        if (buffer[pos] === 0xff && buffer[pos + 1] === 0xc0) {
+          result.metadata.height = buffer.readUInt16BE(pos + 5);
+          result.metadata.width = buffer.readUInt16BE(pos + 7);
+          break;
+        }
+        pos++;
+      }
+    }
+    result.metadata.ocrAvailable = typeof require !== 'undefined';
+  }
+  return result;
+}
+
 function removeFile(storagePath) {
   const target = ensureInsideRoot(storagePath);
   if (fs.existsSync(target)) fs.unlinkSync(target);
@@ -122,6 +207,9 @@ module.exports = {
   saveUpload,
   saveArtifact,
   readFile,
+  readFileEntries: listZipEntries,
+  extractZipFile,
+  analyzeDocumentContent,
   removeFile,
   ensureInsideRoot,
   ensureInsideTask

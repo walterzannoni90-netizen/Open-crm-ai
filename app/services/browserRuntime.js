@@ -2,9 +2,10 @@
 
 const { BrowserSessionManager } = require('./browserSession');
 const { createDefaultRegistry } = require('./toolRegistry');
+const { sanitizeContent } = require('./browserPolicy');
 
 class BrowserRuntime {
-  constructor({ driver, sessions = new BrowserSessionManager(), registry = createDefaultRegistry() } = {}) {
+  constructor({ driver, sessions = new BrowserSessionManager(), registry = createDefaultRegistry(), db = null } = {}) {
     if (!driver || typeof driver.execute !== 'function') throw new Error('Driver browser non valido');
     this.driver = driver;
     this.sessions = sessions;
@@ -44,14 +45,15 @@ class BrowserRuntime {
         taskId: String(taskId),
         command: prepared.command
       });
+      const sanitizedResult = this._sanitizeResult(result);
       this.sessions.recordCommand({
         sessionId,
         userId,
         command: prepared.command,
         status: 'completed',
-        artifactId: result?.artifactId || null
+        artifactId: sanitizedResult?.artifactId || null
       });
-      return Object.freeze({ result, command: prepared.command });
+      return Object.freeze({ result: sanitizedResult, command: prepared.command });
     } catch (cause) {
       this.sessions.recordCommand({ sessionId, userId, command: prepared.command, status: 'failed' });
       const error = new Error(`Esecuzione browser non riuscita: ${cause?.message || 'errore sconosciuto'}`);
@@ -59,6 +61,18 @@ class BrowserRuntime {
       error.cause = cause;
       throw error;
     }
+  }
+
+  _sanitizeResult(result) {
+    if (!result || typeof result !== 'object') return result;
+    const sanitized = { ...result };
+    if (sanitized.content && typeof sanitized.content === 'string') {
+      sanitized.content = sanitizeContent(sanitized.content);
+    }
+    if (sanitized.dataBase64 && typeof sanitized.dataBase64 === 'string') {
+      sanitized.dataBase64 = '[redacted]';
+    }
+    return sanitized;
   }
 
   closeSession({ sessionId, userId }) {

@@ -9,12 +9,14 @@ WORKDIR /app
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates fonts-dejavu-core gosu python3 python3-venv tini \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && npx playwright install-deps chromium
 
 COPY package.json package-lock.json requirements.txt ./
 RUN python3 -m venv /opt/venv \
     && pip install --no-cache-dir --requirement requirements.txt \
     && npm ci --include=dev \
+    && npx playwright install chromium \
     && npm cache clean --force
 
 COPY . .

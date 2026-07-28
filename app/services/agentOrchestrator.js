@@ -11,13 +11,18 @@ const secretVault = require('./secretVault');
 const agentTeam = require('./agentTeam');
 const skillsService = require('./skills');
 const { runDurableTask } = require('./runtimeCoordinator');
+const { BrowserRuntime } = require('./browserRuntime');
+const { BrowserPlaywrightDriver } = require('./browserPlaywrightDriver');
+
+const playwrightDriver = new BrowserPlaywrightDriver({ headless: true });
+const browserRuntime = new BrowserRuntime({ driver: playwrightDriver, db: getDatabase() });
 
 const running = new Set();
 const queued = [];
 let shuttingDown = false;
 const maxConcurrency = Math.max(1, Math.min(Number(process.env.AGENT_MAX_CONCURRENCY || 2), 8));
 const externalTools = new Set(['send_email', 'send_whatsapp', 'create_appointment', 'update_lead_status']);
-const allowedTools = new Set(['reasoning', 'team_research', 'web_search', 'web_fetch', 'python_analyze', 'crm_read', 'compose', 'quality_review', ...externalTools]);
+const allowedTools = new Set(['reasoning', 'team_research', 'web_search', 'web_fetch', 'python_analyze', 'crm_read', 'browser_session', 'compose', 'quality_review', ...externalTools]);
 
 function cleanText(value, max = 4000) {
   return String(value || '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').trim().slice(0, max);
@@ -523,6 +528,16 @@ async function executeStep(task, step, plan, evidence, files) {
     }
     case 'python_analyze':
       return analyzeFiles(task, files);
+    case 'browser_session':
+      return browserRuntime.execute({
+        sessionId: step.input?.sessionId || task.id,
+        userId: task.user_id,
+        taskId: task.id,
+        plan,
+        agentRole: 'agent',
+        command: step.input?.command || {},
+        approvedPayloadHash: step.input?.approvedPayloadHash || null
+      });
     case 'compose':
       return { deliverable: await createDeliverable(task, plan, evidence) };
     case 'quality_review':
@@ -698,6 +713,7 @@ async function runTask(taskId) {
       task,
       legacyPlan: { title: plan.title, steps: plan.steps },
       handlers,
+      browser: browserRuntime,
       eventWriter: ({ taskId: eventTaskId, type, title, detail, status, metadata }) => {
         // Contratto eventi legacy: gli eventi di un passaggio usano il nome
         // dello strumento come tipo, così dashboard e integrazioni esistenti
